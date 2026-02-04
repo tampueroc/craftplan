@@ -88,6 +88,8 @@ if System.get_env("SEED_DATA") == "true" or (Code.ensure_loaded?(Mix) and Mix.en
   Repo.delete_all(Inventory.PackageLot)
   Repo.delete_all(Inventory.DieLot)
   Repo.delete_all(Inventory.WaferLot)
+  Repo.delete_all(Orders.YieldActual)
+  Repo.delete_all(Orders.YieldModel)
   Repo.delete_all(Orders.WaferStartOrder)
   Repo.delete_all(Orders.VendorStep)
   Repo.delete_all(Orders.VendorRoute)
@@ -100,6 +102,8 @@ if System.get_env("SEED_DATA") == "true" or (Code.ensure_loaded?(Mix) and Mix.en
   Repo.delete_all(Catalog.BOM)
   Repo.delete_all(Catalog.PackageProduct)
   Repo.delete_all(Catalog.DieProduct)
+  Repo.delete_all(Catalog.IBOMMappingRule)
+  Repo.delete_all(Catalog.IBOMMapping)
   Repo.delete_all(Catalog.GradeBin)
   Repo.delete_all(Catalog.ProcessNode)
 
@@ -683,6 +687,92 @@ if System.get_env("SEED_DATA") == "true" or (Code.ensure_loaded?(Mix) and Mix.en
     event_at: DateTime.utc_now()
   })
 
+  # -- 3.8.4 Fabless Phase 2 seed data (yield models + actual outcomes)
+  for {stage, expected_yield, confidence} <- [
+        {:fab, "0.95", "0.92"},
+        {:sort, "0.80", "0.88"},
+        {:assembly, "0.90", "0.90"},
+        {:final_test, "0.95", "0.89"}
+      ] do
+    Ash.Seed.seed!(Orders.YieldModel, %{
+      stage: stage,
+      expected_yield: Decimal.new(expected_yield),
+      confidence: Decimal.new(confidence),
+      effective_from: Date.utc_today(),
+      source: "Phase 2 seed baseline",
+      process_node_id: process_node_n5.id,
+      die_product_id: die_product_alpha.id,
+      package_product_id: package_product_alpha.id,
+      vendor_route_id: vendor_route_alpha.id
+    })
+  end
+
+  Ash.Seed.seed!(Orders.YieldActual, %{
+    stage: :fab,
+    input_qty: Decimal.new("15500"),
+    good_qty: Decimal.new("14725"),
+    scrap_qty: Decimal.new("775"),
+    observed_at: DateTime.utc_now(),
+    vendor_name: "TSMC",
+    source_file: "seed_fab_summary.csv",
+    notes: "Seeded fab stage outcome",
+    lot_kind: :wafer,
+    lot_id: wafer_lot_alpha.id,
+    process_node_id: process_node_n5.id,
+    die_product_id: die_product_alpha.id,
+    vendor_route_id: vendor_route_alpha.id
+  })
+
+  Ash.Seed.seed!(Orders.YieldActual, %{
+    stage: :sort,
+    input_qty: Decimal.new("14725"),
+    good_qty: Decimal.new("11780"),
+    scrap_qty: Decimal.new("2945"),
+    observed_at: DateTime.utc_now(),
+    vendor_name: "Amkor Taiwan",
+    source_file: "seed_sort_summary.csv",
+    notes: "Seeded sort stage outcome",
+    lot_kind: :die,
+    lot_id: die_lot_alpha.id,
+    process_node_id: process_node_n5.id,
+    die_product_id: die_product_alpha.id,
+    vendor_route_id: vendor_route_alpha.id
+  })
+
+  Ash.Seed.seed!(Orders.YieldActual, %{
+    stage: :assembly,
+    input_qty: Decimal.new("11780"),
+    good_qty: Decimal.new("10602"),
+    scrap_qty: Decimal.new("1178"),
+    observed_at: DateTime.utc_now(),
+    vendor_name: "Amkor Korea",
+    source_file: "seed_assembly_summary.csv",
+    notes: "Seeded assembly stage outcome",
+    lot_kind: :package,
+    lot_id: package_lot_alpha.id,
+    process_node_id: process_node_n5.id,
+    die_product_id: die_product_alpha.id,
+    package_product_id: package_product_alpha.id,
+    vendor_route_id: vendor_route_alpha.id
+  })
+
+  Ash.Seed.seed!(Orders.YieldActual, %{
+    stage: :final_test,
+    input_qty: Decimal.new("10602"),
+    good_qty: Decimal.new("10072"),
+    scrap_qty: Decimal.new("530"),
+    observed_at: DateTime.utc_now(),
+    vendor_name: "Amkor Korea FT",
+    source_file: "seed_final_test_summary.csv",
+    notes: "Seeded final test stage outcome",
+    lot_kind: :package,
+    lot_id: package_lot_alpha_final.id,
+    process_node_id: process_node_n5.id,
+    die_product_id: die_product_alpha.id,
+    package_product_id: package_product_alpha.id,
+    vendor_route_id: vendor_route_alpha.id
+  })
+
   # -- 3.9 Seed products
   products = %{
     almond_cookies: seed_product.("Almond Cookies", "COOK-001", "3.99"),
@@ -695,6 +785,12 @@ if System.get_env("SEED_DATA") == "true" or (Code.ensure_loaded?(Mix) and Mix.en
     carrot_cake: seed_product.("Carrot Cake", "CAKE-002", "12.99"),
     oatmeal_cookies: seed_product.("Oatmeal Cookies", "COOK-002", "3.49"),
     cheese_danish: seed_product.("Cheese Danish", "PAST-002", "2.99")
+  }
+
+  # Semiconductor sale SKUs for IBOM mapping output simulation
+  semicon_products = %{
+    alpha_hp: seed_product.("Alpha Compute Die - High Perf", "ALPHA-HP-001", "110.00"),
+    alpha_std: seed_product.("Alpha Compute Die - Standard", "ALPHA-STD-001", "85.00")
   }
 
   # Set product availability and per-day capacity to try the feature
@@ -718,6 +814,35 @@ if System.get_env("SEED_DATA") == "true" or (Code.ensure_loaded?(Mix) and Mix.en
     oatmeal_cookies: update_product.(products.oatmeal_cookies, %{max_daily_quantity: 200}),
     cheese_danish: update_product.(products.cheese_danish, %{max_daily_quantity: 100})
   }
+
+  # -- 3.9.1 Fabless Phase 2 IBOM mapping seed
+  ibom_alpha =
+    Ash.Seed.seed!(Catalog.IBOMMapping, %{
+      code: "IBOM-ALPHA-001",
+      name: "Alpha Bin-to-SKU Mapping",
+      description: "Default output mix from final-test bins for Alpha die",
+      active: true,
+      effective_from: Date.utc_today(),
+      process_node_id: process_node_n5.id,
+      die_product_id: die_product_alpha.id,
+      package_product_id: package_product_alpha.id
+    })
+
+  Ash.Seed.seed!(Catalog.IBOMMappingRule, %{
+    ibom_mapping_id: ibom_alpha.id,
+    grade_bin_id: grade_bins.perf.id,
+    product_id: semicon_products.alpha_hp.id,
+    default_share: Decimal.new("0.20"),
+    priority: 1
+  })
+
+  Ash.Seed.seed!(Catalog.IBOMMappingRule, %{
+    ibom_mapping_id: ibom_alpha.id,
+    grade_bin_id: grade_bins.standard.id,
+    product_id: semicon_products.alpha_std.id,
+    default_share: Decimal.new("0.80"),
+    priority: 2
+  })
 
   # -- 3.12 Seed customers
   customers = %{
