@@ -84,12 +84,24 @@ if System.get_env("SEED_DATA") == "true" or (Code.ensure_loaded?(Mix) and Mix.en
   Repo.delete_all(Orders.OrderItemLot)
   Repo.delete_all(Orders.OrderItem)
   Repo.delete_all(Orders.Order)
+  Repo.delete_all(Inventory.LotGenealogyLink)
+  Repo.delete_all(Inventory.PackageLot)
+  Repo.delete_all(Inventory.DieLot)
+  Repo.delete_all(Inventory.WaferLot)
+  Repo.delete_all(Orders.WaferStartOrder)
+  Repo.delete_all(Orders.VendorStep)
+  Repo.delete_all(Orders.VendorRoute)
+  Repo.delete_all(Orders.ProductionBatch)
   # Legacy Recipe resources removed; no cleanup required
   # Clear BOMs and related rollups/components before products to avoid FKs
   Repo.delete_all(Catalog.BOMRollup)
   Repo.delete_all(Catalog.BOMComponent)
   Repo.delete_all(Catalog.LaborStep)
   Repo.delete_all(Catalog.BOM)
+  Repo.delete_all(Catalog.PackageProduct)
+  Repo.delete_all(Catalog.DieProduct)
+  Repo.delete_all(Catalog.GradeBin)
+  Repo.delete_all(Catalog.ProcessNode)
 
   # Clear products (after BOM cleanup)
   Repo.delete_all(Catalog.Product)
@@ -102,7 +114,6 @@ if System.get_env("SEED_DATA") == "true" or (Code.ensure_loaded?(Mix) and Mix.en
   Repo.delete_all(Inventory.PurchaseOrderItem)
   Repo.delete_all(Inventory.PurchaseOrder)
   Repo.delete_all(Inventory.Supplier)
-  Repo.delete_all(Orders.ProductionBatch)
   Repo.delete_all(Inventory.Material)
   Repo.delete_all(Inventory.Allergen)
   Repo.delete_all(CRM.Customer)
@@ -313,6 +324,43 @@ if System.get_env("SEED_DATA") == "true" or (Code.ensure_loaded?(Mix) and Mix.en
     })
   end
 
+  seed_process_node = fn code, name, description ->
+    Ash.Seed.seed!(Catalog.ProcessNode, %{
+      code: code,
+      name: name,
+      description: description
+    })
+  end
+
+  seed_grade_bin = fn code, name, sort_order, sellable ->
+    Ash.Seed.seed!(Catalog.GradeBin, %{
+      code: code,
+      name: name,
+      sort_order: sort_order,
+      sellable: sellable
+    })
+  end
+
+  seed_die_product = fn code, name, process_node, base_product, expected_die_per_wafer ->
+    Ash.Seed.seed!(Catalog.DieProduct, %{
+      code: code,
+      name: name,
+      process_node_id: process_node.id,
+      base_product_id: base_product && base_product.id,
+      expected_die_per_wafer: Decimal.new(expected_die_per_wafer)
+    })
+  end
+
+  seed_package_product = fn code, name, package_type, die_product, base_product ->
+    Ash.Seed.seed!(Catalog.PackageProduct, %{
+      code: code,
+      name: name,
+      package_type: package_type,
+      die_product_id: die_product.id,
+      base_product_id: base_product && base_product.id
+    })
+  end
+
   # -- 3.1 Create users
   _admin_user = seed_user.("test@test.com", :admin)
   _staff_user = seed_user.("staff@staff.com", :staff)
@@ -486,6 +534,154 @@ if System.get_env("SEED_DATA") == "true" or (Code.ensure_loaded?(Mix) and Mix.en
       "2000",
       365
     )
+
+  # -- 3.8.3 Fabless Phase 1 fixtures (roadmap bootstrap)
+  process_node_n5 =
+    seed_process_node.(
+      "N5",
+      "5nm FinFET",
+      "Foundry node used for first fabless planning scenarios"
+    )
+
+  grade_bins = %{
+    perf: seed_grade_bin.("BIN_1", "High Performance", 1, true),
+    standard: seed_grade_bin.("BIN_2", "Standard", 2, true),
+    non_sellable: seed_grade_bin.("BIN_99", "Hold / Non Sellable", 99, false)
+  }
+
+  die_product_alpha =
+    seed_die_product.("DIE-ALPHA", "Alpha Compute Die", process_node_n5, nil, "620")
+
+  package_product_alpha =
+    seed_package_product.("PKG-ALPHA-QFN", "Alpha QFN Package", "QFN-48", die_product_alpha, nil)
+
+  vendor_route_alpha =
+    Ash.Seed.seed!(Orders.VendorRoute, %{
+      code: "VR-ALPHA-001",
+      name: "Alpha Foundry + OSAT Route",
+      description: "Fab -> Sort -> Assembly -> Final Test"
+    })
+
+  Ash.Seed.seed!(Orders.VendorStep, %{
+    vendor_route_id: vendor_route_alpha.id,
+    stage: :fab,
+    step_order: 1,
+    vendor_name: "TSMC",
+    lead_time_days: 45
+  })
+
+  Ash.Seed.seed!(Orders.VendorStep, %{
+    vendor_route_id: vendor_route_alpha.id,
+    stage: :sort,
+    step_order: 2,
+    vendor_name: "Amkor Taiwan",
+    lead_time_days: 12
+  })
+
+  Ash.Seed.seed!(Orders.VendorStep, %{
+    vendor_route_id: vendor_route_alpha.id,
+    stage: :assembly,
+    step_order: 3,
+    vendor_name: "Amkor Korea",
+    lead_time_days: 18
+  })
+
+  Ash.Seed.seed!(Orders.VendorStep, %{
+    vendor_route_id: vendor_route_alpha.id,
+    stage: :final_test,
+    step_order: 4,
+    vendor_name: "Amkor Korea",
+    lead_time_days: 9
+  })
+
+  wafer_start_order_alpha =
+    Ash.Seed.seed!(Orders.WaferStartOrder, %{
+      order_code: "WSO-ALPHA-2026-001",
+      status: :released,
+      planned_start_date: Date.utc_today(),
+      planned_wafer_qty: Decimal.new("25"),
+      notes: "Phase 1 fabless seed order",
+      vendor_route_id: vendor_route_alpha.id,
+      process_node_id: process_node_n5.id,
+      die_product_id: die_product_alpha.id
+    })
+
+  wafer_lot_alpha =
+    Ash.Seed.seed!(Inventory.WaferLot, %{
+      lot_code: "WAF-ALPHA-2026-001",
+      state: :in_transit,
+      planned_wafer_qty: Decimal.new("25"),
+      received_wafer_qty: Decimal.new("0"),
+      expected_good_die_qty: Decimal.new("13175"),
+      current_vendor: "TSMC",
+      eta_date: Date.add(Date.utc_today(), 30),
+      die_product_id: die_product_alpha.id,
+      vendor_route_id: vendor_route_alpha.id,
+      process_node_id: process_node_n5.id,
+      wafer_start_order_id: wafer_start_order_alpha.id
+    })
+
+  die_lot_alpha =
+    Ash.Seed.seed!(Inventory.DieLot, %{
+      lot_code: "DIE-ALPHA-2026-001-BIN1",
+      state: :die_bank,
+      die_qty: Decimal.new("7600"),
+      known_good_die_qty: Decimal.new("7600"),
+      current_vendor: "Amkor Taiwan",
+      eta_date: Date.add(Date.utc_today(), 45),
+      die_product_id: die_product_alpha.id,
+      grade_bin_id: grade_bins.perf.id
+    })
+
+  package_lot_alpha =
+    Ash.Seed.seed!(Inventory.PackageLot, %{
+      lot_code: "PKG-ALPHA-2026-001",
+      state: :wip_active,
+      unit_qty: Decimal.new("5000"),
+      current_vendor: "Amkor Korea",
+      eta_date: Date.add(Date.utc_today(), 60),
+      package_product_id: package_product_alpha.id
+    })
+
+  package_lot_alpha_final =
+    Ash.Seed.seed!(Inventory.PackageLot, %{
+      lot_code: "PKG-ALPHA-2026-001-FT",
+      state: :available,
+      unit_qty: Decimal.new("4825"),
+      current_vendor: "Amkor Korea FT",
+      eta_date: Date.add(Date.utc_today(), 68),
+      package_product_id: package_product_alpha.id
+    })
+
+  Ash.Seed.seed!(Inventory.LotGenealogyLink, %{
+    parent_lot_kind: :wafer,
+    parent_lot_id: wafer_lot_alpha.id,
+    child_lot_kind: :die,
+    child_lot_id: die_lot_alpha.id,
+    quantity: Decimal.new("7600"),
+    uom: "die",
+    event_at: DateTime.utc_now()
+  })
+
+  Ash.Seed.seed!(Inventory.LotGenealogyLink, %{
+    parent_lot_kind: :die,
+    parent_lot_id: die_lot_alpha.id,
+    child_lot_kind: :package,
+    child_lot_id: package_lot_alpha.id,
+    quantity: Decimal.new("5000"),
+    uom: "unit",
+    event_at: DateTime.utc_now()
+  })
+
+  Ash.Seed.seed!(Inventory.LotGenealogyLink, %{
+    parent_lot_kind: :package,
+    parent_lot_id: package_lot_alpha.id,
+    child_lot_kind: :package,
+    child_lot_id: package_lot_alpha_final.id,
+    quantity: Decimal.new("4825"),
+    uom: "unit",
+    event_at: DateTime.utc_now()
+  })
 
   # -- 3.9 Seed products
   products = %{
