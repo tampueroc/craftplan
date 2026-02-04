@@ -186,6 +186,7 @@ defmodule CraftplanWeb.Router do
       live "/manage/production/schedule", OverviewLive, :schedule
       live "/manage/production/make_sheet", OverviewLive, :make_sheet
       live "/manage/production/materials", OverviewLive, :materials
+      live "/manage/production/fabless", OverviewLive, :fabless
       live "/manage/production/batches", ProductionBatchLive.Index, :index
       live "/manage/production/batches/:batch_code", ProductionBatchLive.Show, :show
 

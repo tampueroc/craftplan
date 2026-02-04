@@ -77,6 +77,8 @@ defmodule CraftplanWeb.Navigation do
     socket.view in [ProductionBatchIndex, ProductionBatchShow]
   end
 
+  def production_fabless_active?(socket), do: live_action(socket) == :fabless
+
   defp live_action(socket), do: Map.get(socket.assigns, :live_action)
   defp schedule_view(socket), do: Map.get(socket.assigns, :schedule_view, :day)
 
@@ -302,6 +304,7 @@ defmodule CraftplanWeb.Navigation do
           schedule: %{label: "Schedule", path: "/manage/production/schedule"},
           make_sheet: %{label: "Make Sheet", path: "/manage/production/make_sheet"},
           materials: %{label: "Materials", path: "/manage/production/materials"},
+          fabless: %{label: "Fabless Planner", path: "/manage/production/fabless"},
           batches: %{label: "Batches", path: "/manage/production/batches"},
           batch: &__MODULE__.crumb_production_batch/1
         },
@@ -323,6 +326,12 @@ defmodule CraftplanWeb.Navigation do
             label: "Batches",
             navigate: "/manage/production/batches",
             active?: &__MODULE__.production_batches_active?/1
+          },
+          %{
+            key: :fabless,
+            label: "Fabless Planner",
+            navigate: "/manage/production/fabless",
+            active?: &__MODULE__.production_fabless_active?/1
           }
         ]
       }

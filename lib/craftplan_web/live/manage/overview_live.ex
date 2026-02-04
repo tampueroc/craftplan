@@ -741,6 +741,146 @@ defmodule CraftplanWeb.OverviewLive do
           <% end %>
         </div>
       </div>
+      <div :if={@live_action == :fabless} class="mt-4 space-y-4">
+        <Page.section>
+          <Page.surface>
+            <:header>
+              <div>
+                <h3 class="text-sm font-semibold text-stone-900">Grade-Aware Reverse Planning</h3>
+                <p class="text-xs text-stone-500">
+                  Simulate wafer-start requirements from grade demand and compare planned vs actual yield by stage.
+                </p>
+              </div>
+            </:header>
+
+            <.form for={@fabless_form} id="fabless-planner-form" phx-submit="run_fabless_plan">
+              <Page.form_grid columns={3}>
+                <.input
+                  field={@fabless_form[:target_qty]}
+                  label="Target Qty"
+                  type="number"
+                  step="0.0001"
+                  required
+                />
+                <.input
+                  field={@fabless_form[:target_bin_share]}
+                  label="Target Bin Share"
+                  type="number"
+                  step="0.0001"
+                />
+                <.input
+                  field={@fabless_form[:die_per_wafer]}
+                  label="Die Per Wafer (optional)"
+                  type="number"
+                  step="0.0001"
+                />
+                <.input field={@fabless_form[:as_of]} label="As Of" type="date" />
+                <.input
+                  field={@fabless_form[:process_node_id]}
+                  label="Process Node (optional)"
+                  type="select"
+                  options={@fabless_options.process_nodes}
+                />
+                <.input
+                  field={@fabless_form[:die_product_id]}
+                  label="Die Product (optional)"
+                  type="select"
+                  options={@fabless_options.die_products}
+                />
+                <.input
+                  field={@fabless_form[:vendor_route_id]}
+                  label="Vendor Route (optional)"
+                  type="select"
+                  options={@fabless_options.vendor_routes}
+                />
+                <.input
+                  field={@fabless_form[:ibom_mapping_id]}
+                  label="IBOM Mapping (optional)"
+                  type="select"
+                  options={@fabless_options.ibom_mappings}
+                />
+              </Page.form_grid>
+
+              <div class="mt-3 flex items-center justify-end">
+                <button
+                  type="submit"
+                  class="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                >
+                  Run Simulation
+                </button>
+              </div>
+            </.form>
+          </Page.surface>
+
+          <Page.surface :if={@fabless_plan}>
+            <:header>
+              <div>
+                <h3 class="text-sm font-semibold text-stone-900">Wafer Starts and Stage Inputs</h3>
+              </div>
+            </:header>
+
+            <div id="fabless-plan-summary" class="mb-3 text-sm text-stone-700">
+              Wafer starts required:
+              <span class="font-semibold">{@fabless_plan.requirements.required_wafer_starts}</span>
+            </div>
+
+            <.table
+              id="fabless-stage-inputs"
+              rows={@fabless_plan.requirements.stage_inputs}
+              variant={:compact}
+              zebra
+              no_margin
+            >
+              <:col :let={row} label="Stage">{row.stage}</:col>
+              <:col :let={row} label="Expected Yield" align={:right}>{row.expected_yield}</:col>
+              <:col :let={row} label="Input Qty" align={:right}>{row.input_qty}</:col>
+            </.table>
+          </Page.surface>
+
+          <Page.surface :if={@fabless_stage_variance}>
+            <:header>
+              <div>
+                <h3 class="text-sm font-semibold text-stone-900">Planned vs Actual Yield by Stage</h3>
+              </div>
+            </:header>
+
+            <.table
+              id="fabless-yield-variance"
+              rows={@fabless_stage_variance.stages}
+              variant={:compact}
+              zebra
+              no_margin
+            >
+              <:col :let={row} label="Stage">{row.stage}</:col>
+              <:col :let={row} label="Planned" align={:right}>{row.planned_yield || "-"}</:col>
+              <:col :let={row} label="Actual" align={:right}>{row.actual_yield || "-"}</:col>
+              <:col :let={row} label="Variance" align={:right}>{row.variance || "-"}</:col>
+              <:col :let={row} label="Samples" align={:right}>{row.sample_count}</:col>
+            </.table>
+          </Page.surface>
+
+          <Page.surface :if={@fabless_expected_outputs && @fabless_expected_outputs.outputs != []}>
+            <:header>
+              <div>
+                <h3 class="text-sm font-semibold text-stone-900">IBOM Expected Outputs</h3>
+              </div>
+            </:header>
+
+            <.table
+              id="fabless-ibom-outputs"
+              rows={@fabless_expected_outputs.outputs}
+              variant={:compact}
+              zebra
+              no_margin
+            >
+              <:col :let={row} label="Bin">{row.grade_bin_code || "-"}</:col>
+              <:col :let={row} label="SKU">{row.sku || "-"}</:col>
+              <:col :let={row} label="Share" align={:right}>{row.share}</:col>
+              <:col :let={row} label="Expected Qty" align={:right}>{row.expected_qty}</:col>
+            </.table>
+          </Page.surface>
+        </Page.section>
+      </div>
       <.modal
         :if={@live_action == :make_sheet}
         id="make-sheet-modal"
@@ -789,6 +929,11 @@ defmodule CraftplanWeb.OverviewLive do
       |> assign(:completing_batch_code, nil)
       |> assign(:selected_batch, nil)
       |> assign(:selected_unbatched, nil)
+      |> assign(:fabless_form, to_form(default_fabless_params(), as: :fabless))
+      |> assign(:fabless_options, load_fabless_options(socket))
+      |> assign(:fabless_plan, nil)
+      |> assign(:fabless_stage_variance, nil)
+      |> assign(:fabless_expected_outputs, nil)
 
     {:ok, socket}
   end
@@ -810,7 +955,9 @@ defmodule CraftplanWeb.OverviewLive do
       end
 
     section =
-      if live_action in [:schedule, :make_sheet, :materials], do: :production, else: :overview
+      if live_action in [:schedule, :make_sheet, :materials, :fabless],
+        do: :production,
+        else: :overview
 
     # Determine anchor date from URL param or current range
     url_date =
@@ -851,7 +998,9 @@ defmodule CraftplanWeb.OverviewLive do
           |> update_for_range(days_range)
 
         true ->
-          maybe_assign_schedule_view(socket, live_action, schedule_view)
+          socket
+          |> maybe_assign_schedule_view(live_action, schedule_view)
+          |> maybe_prepare_fabless(live_action)
       end
 
     socket = assign(socket, :page_title, page_title(live_action))
@@ -884,6 +1033,69 @@ defmodule CraftplanWeb.OverviewLive do
      |> assign(:material_details, nil)
      |> assign(:material_day_quantity, nil)
      |> assign(:material_day_balance, nil)}
+  end
+
+  @impl true
+  def handle_event("run_fabless_plan", %{"fabless" => params}, socket) do
+    actor = socket.assigns.current_user
+    params = normalize_fabless_params(params)
+
+    plan_result =
+      Orders.plan_grade_demand(
+        %{
+          target_qty: params.target_qty,
+          target_bin_share: params.target_bin_share,
+          die_per_wafer: params.die_per_wafer,
+          as_of: params.as_of,
+          process_node_id: params.process_node_id,
+          die_product_id: params.die_product_id,
+          vendor_route_id: params.vendor_route_id
+        },
+        actor: actor
+      )
+
+    variance_result =
+      Orders.planned_vs_actual_yield_by_stage(
+        %{
+          as_of: params.as_of,
+          process_node_id: params.process_node_id,
+          die_product_id: params.die_product_id,
+          vendor_route_id: params.vendor_route_id
+        },
+        actor: actor
+      )
+
+    case {plan_result, variance_result} do
+      {{:ok, plan}, {:ok, stage_variance}} ->
+        expected_outputs =
+          if is_nil(params.ibom_mapping_id) do
+            nil
+          else
+            case Catalog.ibom_expected_outputs(
+                   %{
+                     ibom_mapping_id: params.ibom_mapping_id,
+                     total_good_qty: plan.demand.required_good_qty_before_bin
+                   },
+                   actor: actor
+                 ) do
+              {:ok, outputs} -> outputs
+              _ -> nil
+            end
+          end
+
+        {:noreply,
+         socket
+         |> assign(:fabless_form, to_form(params_to_form_map(params), as: :fabless))
+         |> assign(:fabless_plan, plan)
+         |> assign(:fabless_stage_variance, stage_variance)
+         |> assign(:fabless_expected_outputs, expected_outputs)}
+
+      {{:error, reason}, _} ->
+        {:noreply, put_flash(socket, :error, "Fabless plan failed: #{inspect(reason)}")}
+
+      {_, {:error, reason}} ->
+        {:noreply, put_flash(socket, :error, "Yield variance query failed: #{inspect(reason)}")}
+    end
   end
 
   @impl true
@@ -1371,9 +1583,120 @@ defmodule CraftplanWeb.OverviewLive do
     )
   end
 
+  defp maybe_prepare_fabless(socket, live_action) do
+    if live_action == :fabless do
+      socket
+      |> assign(:fabless_options, load_fabless_options(socket))
+      |> assign_new(:fabless_form, fn -> to_form(default_fabless_params(), as: :fabless) end)
+      |> assign_new(:fabless_plan, fn -> nil end)
+      |> assign_new(:fabless_stage_variance, fn -> nil end)
+      |> assign_new(:fabless_expected_outputs, fn -> nil end)
+    else
+      socket
+    end
+  end
+
+  defp default_fabless_params do
+    %{
+      "target_qty" => "1000",
+      "target_bin_share" => "0.20",
+      "die_per_wafer" => "",
+      "as_of" => Date.to_iso8601(Date.utc_today()),
+      "process_node_id" => "",
+      "die_product_id" => "",
+      "vendor_route_id" => "",
+      "ibom_mapping_id" => ""
+    }
+  end
+
+  defp load_fabless_options(socket) do
+    actor = socket.assigns.current_user
+
+    process_nodes =
+      [actor: actor]
+      |> Catalog.list_process_nodes!()
+      |> Enum.map(fn node -> {"#{node.name} (#{node.code})", node.id} end)
+      |> with_blank_option("Any process node")
+
+    die_products =
+      [actor: actor]
+      |> Catalog.list_die_products!()
+      |> Enum.map(fn die -> {"#{die.name} (#{die.code})", die.id} end)
+      |> with_blank_option("Any die product")
+
+    vendor_routes =
+      [actor: actor]
+      |> Orders.list_vendor_routes!()
+      |> Enum.map(fn route -> {"#{route.name} (#{route.code})", route.id} end)
+      |> with_blank_option("Any vendor route")
+
+    ibom_mappings =
+      %{as_of: Date.utc_today()}
+      |> Catalog.list_active_ibom_mappings!(actor: actor)
+      |> Enum.map(fn mapping -> {"#{mapping.name} (#{mapping.code})", mapping.id} end)
+      |> with_blank_option("No IBOM mapping")
+
+    %{
+      process_nodes: process_nodes,
+      die_products: die_products,
+      vendor_routes: vendor_routes,
+      ibom_mappings: ibom_mappings
+    }
+  rescue
+    _ ->
+      empty = with_blank_option([], "Not available")
+      %{process_nodes: empty, die_products: empty, vendor_routes: empty, ibom_mappings: empty}
+  end
+
+  defp with_blank_option(options, label), do: [{label, ""} | options]
+
+  defp normalize_fabless_params(params) do
+    %{
+      target_qty: Map.get(params, "target_qty"),
+      target_bin_share: Map.get(params, "target_bin_share"),
+      die_per_wafer: normalize_blank(Map.get(params, "die_per_wafer")),
+      as_of: parse_date_or_today(Map.get(params, "as_of")),
+      process_node_id: normalize_blank(Map.get(params, "process_node_id")),
+      die_product_id: normalize_blank(Map.get(params, "die_product_id")),
+      vendor_route_id: normalize_blank(Map.get(params, "vendor_route_id")),
+      ibom_mapping_id: normalize_blank(Map.get(params, "ibom_mapping_id"))
+    }
+  end
+
+  defp params_to_form_map(params) do
+    %{
+      "target_qty" => to_string(params.target_qty || ""),
+      "target_bin_share" => to_string(params.target_bin_share || ""),
+      "die_per_wafer" => maybe_to_string(params.die_per_wafer),
+      "as_of" => Date.to_iso8601(params.as_of),
+      "process_node_id" => params.process_node_id || "",
+      "die_product_id" => params.die_product_id || "",
+      "vendor_route_id" => params.vendor_route_id || "",
+      "ibom_mapping_id" => params.ibom_mapping_id || ""
+    }
+  end
+
+  defp maybe_to_string(nil), do: ""
+  defp maybe_to_string(v), do: to_string(v)
+
+  defp parse_date_or_today(nil), do: Date.utc_today()
+  defp parse_date_or_today(""), do: Date.utc_today()
+
+  defp parse_date_or_today(value) when is_binary(value) do
+    case Date.from_iso8601(value) do
+      {:ok, date} -> date
+      _ -> Date.utc_today()
+    end
+  end
+
+  defp normalize_blank(nil), do: nil
+  defp normalize_blank(""), do: nil
+  defp normalize_blank(value), do: value
+
   defp page_title(:schedule), do: "Plan: Schedule"
   defp page_title(:materials), do: "Plan: Inventory Forecast"
   defp page_title(:make_sheet), do: "Plan: Make Sheet"
+  defp page_title(:fabless), do: "Plan: Fabless Planner"
   defp page_title(_), do: "Overview"
 
   defp maybe_assign_schedule_view(socket, live_action, schedule_view) do
@@ -1391,6 +1714,8 @@ defmodule CraftplanWeb.OverviewLive do
 
   defp plan_trail(%{live_action: :materials}),
     do: [Navigation.root(:production), Navigation.page(:production, :materials)]
+
+  defp plan_trail(%{live_action: :fabless}), do: [Navigation.root(:production), Navigation.page(:production, :fabless)]
 
   defp plan_trail(_), do: [Navigation.root(:overview)]
 
