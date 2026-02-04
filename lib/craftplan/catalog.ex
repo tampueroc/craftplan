@@ -61,6 +61,23 @@ defmodule Craftplan.Catalog do
       define :update_package_product, action: :update
     end
 
+    resource Craftplan.Catalog.IBOMMapping do
+      define :get_ibom_mapping_by_id, action: :read, get_by: [:id]
+      define :list_ibom_mappings, action: :read
+      define :list_active_ibom_mappings, action: :active_mappings
+      define :create_ibom_mapping, action: :create
+      define :update_ibom_mapping, action: :update
+      define :ibom_expected_outputs, action: :expected_outputs
+    end
+
+    resource Craftplan.Catalog.IBOMMappingRule do
+      define :list_ibom_mapping_rules, action: :read
+      define :list_ibom_mapping_rules_for_mapping, action: :for_mapping
+      define :create_ibom_mapping_rule, action: :create
+      define :update_ibom_mapping_rule, action: :update
+      define :destroy_ibom_mapping_rule, action: :destroy
+    end
+
     # Recipes removed (BOM-only)
   end
 end
