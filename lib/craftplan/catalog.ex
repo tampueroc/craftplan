@@ -32,6 +32,35 @@ defmodule Craftplan.Catalog do
     resource Craftplan.Catalog.BOMRollup
     resource Craftplan.Catalog.BOMComponent
     resource Craftplan.Catalog.LaborStep
+
+    resource Craftplan.Catalog.ProcessNode do
+      define :get_process_node_by_id, action: :read, get_by: [:id]
+      define :list_process_nodes, action: :read
+      define :create_process_node, action: :create
+      define :update_process_node, action: :update
+    end
+
+    resource Craftplan.Catalog.GradeBin do
+      define :get_grade_bin_by_id, action: :read, get_by: [:id]
+      define :list_grade_bins, action: :read
+      define :create_grade_bin, action: :create
+      define :update_grade_bin, action: :update
+    end
+
+    resource Craftplan.Catalog.DieProduct do
+      define :get_die_product_by_id, action: :read, get_by: [:id]
+      define :list_die_products, action: :read
+      define :create_die_product, action: :create
+      define :update_die_product, action: :update
+    end
+
+    resource Craftplan.Catalog.PackageProduct do
+      define :get_package_product_by_id, action: :read, get_by: [:id]
+      define :list_package_products, action: :read
+      define :create_package_product, action: :create
+      define :update_package_product, action: :update
+    end
+
     # Recipes removed (BOM-only)
   end
 end

@@ -72,5 +72,36 @@ defmodule Craftplan.Inventory do
     end
 
     resource Craftplan.Inventory.MaterialNutritionalFact
+
+    resource Craftplan.Inventory.WaferLot do
+      define :get_wafer_lot_by_id, action: :read, get_by: [:id]
+      define :list_wafer_lots, action: :read
+      define :create_wafer_lot, action: :create
+      define :update_wafer_lot, action: :update
+    end
+
+    resource Craftplan.Inventory.DieLot do
+      define :get_die_lot_by_id, action: :read, get_by: [:id]
+      define :list_die_lots, action: :read
+      define :create_die_lot, action: :create
+      define :update_die_lot, action: :update
+    end
+
+    resource Craftplan.Inventory.PackageLot do
+      define :get_package_lot_by_id, action: :read, get_by: [:id]
+      define :list_package_lots, action: :read
+      define :create_package_lot, action: :create
+      define :update_package_lot, action: :update
+    end
+
+    resource Craftplan.Inventory.LotGenealogyLink do
+      define :list_lot_genealogy_links, action: :read
+      define :list_lot_genealogy_children, action: :for_parent
+      define :list_lot_genealogy_parents, action: :for_child
+      define :create_lot_genealogy_link, action: :create
+      define :update_lot_genealogy_link, action: :update
+      define :lot_genealogy_tree, action: :lot_tree
+      define :split_lot_genealogy, action: :split_lot
+    end
   end
 end

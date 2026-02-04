@@ -56,5 +56,26 @@ defmodule Craftplan.Orders do
       define :list_production_batch_lots, action: :read
       define :destroy_production_batch_lot, action: :destroy
     end
+
+    resource Craftplan.Orders.VendorRoute do
+      define :get_vendor_route_by_id, action: :read, get_by: [:id]
+      define :list_vendor_routes, action: :read
+      define :create_vendor_route, action: :create
+      define :update_vendor_route, action: :update
+    end
+
+    resource Craftplan.Orders.VendorStep do
+      define :get_vendor_step_by_id, action: :read, get_by: [:id]
+      define :list_vendor_steps, action: :read
+      define :create_vendor_step, action: :create
+      define :update_vendor_step, action: :update
+    end
+
+    resource Craftplan.Orders.WaferStartOrder do
+      define :get_wafer_start_order_by_id, action: :read, get_by: [:id]
+      define :list_wafer_start_orders, action: :read
+      define :create_wafer_start_order, action: :create
+      define :update_wafer_start_order, action: :update
+    end
   end
 end
