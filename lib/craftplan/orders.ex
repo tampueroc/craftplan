@@ -77,5 +77,23 @@ defmodule Craftplan.Orders do
       define :create_wafer_start_order, action: :create
       define :update_wafer_start_order, action: :update
     end
+
+    resource Craftplan.Orders.YieldModel do
+      define :get_yield_model_by_id, action: :read, get_by: [:id]
+      define :list_yield_models, action: :read
+      define :list_active_yield_models_for_stage, action: :active_for_stage
+      define :plan_grade_demand, action: :plan_grade_demand
+      define :create_yield_model, action: :create
+      define :update_yield_model, action: :update
+    end
+
+    resource Craftplan.Orders.YieldActual do
+      define :get_yield_actual_by_id, action: :read, get_by: [:id]
+      define :list_yield_actuals, action: :read
+      define :list_yield_actuals_by_stage, action: :by_stage
+      define :planned_vs_actual_yield_by_stage, action: :planned_vs_actual_by_stage
+      define :create_yield_actual, action: :create
+      define :update_yield_actual, action: :update
+    end
   end
 end
